@@ -32,10 +32,11 @@ function pay(v) {
     ? (v.salary_from === v.salary_to ? n(v.salary_from) : `${n(v.salary_from)} – ${n(v.salary_to)}`)
     : v.salary_from ? `от ${n(v.salary_from)}` : `до ${n(v.salary_to)}`;
   const tax = v.salary_gross === null ? "" : v.salary_gross ? " до вычета налогов" : " на руки";
-  return `${range} ${CURRENCY[v.currency] || v.currency}${tax}`;
+  return `${range} ${CURRENCY[v.currency] || v.currency || ""}${tax}`;
 }
 
 const day = (iso) => iso ? new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" }) : "";
+const sourceOf = (url) => url.startsWith("https://t.me/") ? `Telegram, @${url.split("/")[3]}` : "HeadHunter";
 const tabOf = (status) => TABS.find((t) => t.has.includes(status));
 const visible = () => state.all.filter((v) => tabOf(v.status).id === state.tab);
 const short = (v) => v.title.length > 32 ? `${v.title.slice(0, 32)}…` : v.title;
@@ -115,7 +116,7 @@ async function renderDetail() {
   }
   const f = v.full;
   const facts = [pay(v), EXPERIENCE[f.experience], f.work_formats.map((x) => FORMATS[x] || x).join(", "), f.area,
-    v.published_at && `Опубликована ${day(v.published_at)}`].filter(Boolean);
+    v.published_at && `Опубликована ${day(v.published_at)}`, sourceOf(f.url)].filter(Boolean);
   const body = el("div", { className: "body" }, ...title,
     el("ul", { className: "facts" }, ...facts.map((t) => el("li", { textContent: t }))),
     /^https:\/\//.test(f.url) ? el("a", { href: f.url, target: "_blank", rel: "noopener", textContent: "Открыть вакансию" }) : null,

@@ -1,0 +1,28 @@
+name: Проверка разбора постов
+on: {push: {branches: ["claude/peaceful-planck-9ftpj3"], paths: [".github/workflows/tmp-posts.yml"]}}
+permissions: {contents: read}
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -q -r requirements.txt
+      - env: {DEEPSEEK_API_KEY: "${{ secrets.DEEPSEEK_API_KEY }}"}
+        run: |
+          cat > t.py <<'P'
+          import json
+          from collector import llm, telegram
+          c = telegram.Client(1); p = llm.Parser("deepseek-flash")
+          q = ["продуктовый аналитик", "аналитик данных"]
+          rows = c.page("foranalysts")[-9:] + c.page("datasciencejobs")[-5:]
+          for r in rows:
+              if len(r["description"]) < 60: continue
+              try: out = p.parse_post(r, q)
+              except llm.BadAnswer as e: out = f"BAD {e}"
+              print("POST", r["url"], json.dumps(r["description"][:700], ensure_ascii=False)); print("OUT", json.dumps(out, ensure_ascii=False))
+          print("USAGE", p.usage, "restored", p.restored)
+          P
+          python t.py

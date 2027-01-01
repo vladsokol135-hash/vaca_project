@@ -30,11 +30,11 @@ export function render(ctx) {
   $("view-settings").replaceChildren(el("div", { className: "page-in" },
     el("h2", { textContent: "Настройки профиля" }),
     field("Название", p.name, (v) => { p.name = v.slice(0, 100); ctx.renamed(); keep.touch(); }),
-    field("Что искать на HH, каждый запрос с новой строки", p.queries.join("\n"), (v) => {
+    field("Что искать, каждый запрос с новой строки", p.queries.join("\n"), (v) => {
       p.queries = [...new Set(v.split("\n").map(store.normalize).filter(Boolean))].slice(0, 10);
       keep.touch();
     }, { rows: 3 }),
-    el("p", { className: "hint", textContent: "Поиск идёт по названию вакансии в Москве, до 10 запросов. Вакансии по новым запросам появятся после ближайшего ночного сбора." }),
+    el("p", { className: "hint", textContent: "На HH поиск идёт по названию вакансии в Москве. Посты из Telegram к запросам относит нейросеть. До 10 запросов. Вакансии по новым запросам появятся после ближайшего ночного сбора." }),
     el("label", { className: "field", textContent: "Резюме для писем" }, pick),
     field("Как писать сопроводительное письмо", p.letter_prompt, (v) => { p.letter_prompt = v; keep.touch(); }, { rows: 8 }),
     el("p", { className: "hint", textContent: "Выдумывать опыт, которого нет в резюме, нейросети запрещено отдельно, писать это сюда не нужно." }),

@@ -7,7 +7,7 @@ from urllib3.util import Retry
 
 LLM_FIELDS = ("requirements", "responsibilities", "conditions", "nice_to_have", "tech_stack")
 MAX_LLM_ATTEMPTS = 3
-STATUSES = ("found", "fetched", "parsed", "gone")
+STATUSES = ("found", "fetched", "parsed", "gone", "skipped")
 
 
 def now():
@@ -56,7 +56,7 @@ class Store:
 
     def to_parse(self, limit):
         return self._call("GET", "vacancies", {
-            "select": "id,title,company,key_skills,description,llm_attempts", "status": "eq.fetched",
+            "select": "id,source,external_id,url,title,company,key_skills,description,published_at,llm_attempts", "status": "eq.fetched",
             "llm_attempts": f"lt.{MAX_LLM_ATTEMPTS}", "order": "published_at.desc", "limit": limit}).json()
 
     def _update(self, vacancy_id, **values):
@@ -74,12 +74,41 @@ class Store:
     def count_llm_failure(self, row):
         self._update(row["id"], llm_attempts=row["llm_attempts"] + 1)
 
+    def channels(self):
+        return self._call("GET", "channels", {"enabled": "is.true", "order": "id"}).json()
+
+    def add_posts(self, source, posts):
+        if not posts:
+            return 0
+        return self._call("POST", "rpc/add_posts", body={"p_source": source, "p_items": posts}).json()
+
+    def channel_checked(self, channel_id, **values):
+        self._call("PATCH", "channels", {"id": f"eq.{channel_id}"}, {"checked_at": now(), **values})
+
+    def save_post(self, row, vacancies):
+        """Пост может содержать несколько вакансий или ни одной."""
+        if not vacancies:
+            self._update(row["id"], status="skipped", parsed_at=now())
+            return
+        done = [{**v, "status": "parsed", "parsed_at": now()} for v in vacancies]
+        if extra := done[1:]:
+            common = {k: row[k] for k in ("source", "url", "description", "published_at")}
+            self._call("POST", "vacancies", {"on_conflict": "source,external_id"},
+                       [{**common, **v, "external_id": f"{row['external_id']}#{n}"} for n, v in enumerate(extra, 2)],
+                       "resolution=merge-duplicates")
+        # Исходный пост закрываем последним: при сбое он разберётся заново без дублей.
+        self._update(row["id"], **done[0])
+
+    def _count(self, **filters):
+        r = self._call("HEAD", "vacancies", {"select": "id", **filters}, prefer="count=exact")
+        return int(r.headers["Content-Range"].split("/")[1])
+
+    def count_query(self, source, query):
+        quoted = query.replace("\\", "\\\\").replace('"', '\\"')
+        return self._count(source=f"eq.{source}", queries=f'cs.{{"{quoted}"}}')
+
     def counts(self):
-        result = {}
-        for s in STATUSES:
-            r = self._call("HEAD", "vacancies", {"select": "id", "status": f"eq.{s}"}, prefer="count=exact")
-            result[s] = int(r.headers["Content-Range"].split("/")[1])
-        return result
+        return {s: self._count(status=f"eq.{s}") for s in STATUSES}
 
     def log_run(self, stats):
         self._call("POST", "runs", body={"stats": stats})

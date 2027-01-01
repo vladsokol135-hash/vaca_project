@@ -24,6 +24,9 @@ export const logout = () => db.auth.signOut({ scope: "local" });
 
 export const profiles = () => ok(db.from("profiles").select("*").order("created_at"));
 export const resumes = () => ok(db.from("resumes").select("*").order("created_at"));
+export const channels = () => ok(db.from("channels").select("*").order("name"));
+export const addChannels = (rows) => ok(db.from("channels").insert(rows));
+export const runs = (from, count) => ok(db.from("runs").select("*").order("id", { ascending: false }).range(from, from + count - 1));
 export const create = (table, row) => ok(db.from(table).insert(row).select().single());
 export const remove = (table, id) => ok(db.from(table).delete().eq("id", id));
 // Если строки уже нет, single() вернёт ошибку, и правка не пропадёт молча.

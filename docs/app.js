@@ -1,10 +1,11 @@
 import * as jobs from "./jobs.js";
 import * as resume from "./resume.js";
 import * as settings from "./settings.js";
+import * as sources from "./sources.js";
 import * as store from "./store.js";
 import { $, button } from "./ui.js";
 
-const VIEWS = { jobs: "Вакансии", resumes: "Резюме", settings: "Настройки" };
+const VIEWS = { jobs: "Вакансии", resumes: "Резюме", sources: "Источники", settings: "Настройки" };
 const LAST = "vaca-profile";
 let profiles = [], profile = null, view = "jobs";
 
@@ -43,6 +44,7 @@ async function show(next) {
   document.body.classList.remove("reading");
   if (view === "jobs") jobs.show(profile);
   if (view === "resumes") resume.render();
+  if (view === "sources") sources.show();
   if (view === "settings") settings.render(ctx());
 }
 

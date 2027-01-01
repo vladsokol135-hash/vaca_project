@@ -28,7 +28,7 @@ def page_state(text):
 
 
 def parse_search(state):
-    """Возвращает (вакансии страницы, есть ли следующая страница)."""
+    """Возвращает (вакансии страницы, есть ли следующая страница, сколько всего нашёл HH)."""
     result = state["vacancySearchResult"]
     items = [
         {
@@ -41,7 +41,7 @@ def parse_search(state):
         for v in result["vacancies"]
     ]
     following = (result.get("paging") or {}).get("next") or {}
-    return items, bool(following) and not following.get("disabled", False)
+    return items, bool(following) and not following.get("disabled", False), result.get("totalResults")
 
 
 def html_to_text(fragment):
