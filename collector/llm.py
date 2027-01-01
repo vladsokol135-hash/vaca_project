@@ -16,7 +16,7 @@ SYSTEM = """Ты разбираешь текст вакансии на част�
 
 - responsibilities: что предстоит делать
 - requirements: обязательные требования к кандидату
-- nice_to_have: то, что названо плюсом или желательным
+- nice_to_have: всё, что названо плюсом, преимуществом или желательным, даже если стоит внутри раздела требований
 - conditions: всё остальное: о компании, команде и проекте, формат, график, оформление, деньги, бонусы, этапы отбора, призывы откликнуться
 - tech_stack: инструменты, языки, базы и системы из текста, только короткие названия, написанные как в тексте
 
@@ -39,6 +39,17 @@ class Unavailable(Exception):
     """Ключ, баланс, модель, сеть: остальные вакансии упадут так же."""
 
 
+HEADING = re.compile(
+    r"(о |кого |что |чем |как |мы |наш|ваш|для |будет |основн|дополнительн|требовани|обязанност|задач|услови)",
+    re.I)
+
+
+def is_heading(line):
+    """Заголовок раздела: с двоеточием в конце или короткая типовая фраза."""
+    return line.endswith(":") or (len(line.split()) <= 5 and line[-1] not in ".;,!"
+                                  and HEADING.match(line) is not None)
+
+
 def words(text):
     return set(re.findall(r"\w+", text.lower()))
 
@@ -48,10 +59,10 @@ def add_missing(parsed, description):
     items = [words(i) for f in ("responsibilities", "requirements", "nice_to_have", "conditions")
              for i in parsed[f]]
     missing = []
-    for line in description.splitlines():
-        line = line.removeprefix("- ").strip()
+    for raw in description.splitlines():
+        line = raw.removeprefix("- ").strip()
         w = words(line)
-        if not w or line.endswith(":"):  # пустое и заголовки разделов
+        if not w or (raw == line and is_heading(line)):
             continue
         # Модель могла разбить строку на пункты, поэтому собираем слова из всех похожих.
         covered = set().union(*(i & w for i in items if len(i & w) >= 0.6 * min(len(i), len(w))))

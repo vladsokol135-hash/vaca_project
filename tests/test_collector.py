@@ -137,7 +137,7 @@ def test_deepseek_answers(monkeypatch):
 def test_nothing_from_source_is_lost():
     parsed = {"responsibilities": ["Строить отчёты", "Проверять гипотезы"], "requirements": ["SQL"],
               "nice_to_have": [], "conditions": ["ДМС"], "tech_stack": []}
-    source = "Мы делаем игры\nЗадачи:\n- Строить отчёты; проверять гипотезы\n- SQL\n- ДМС\n- Дружный коллектив"
+    source = "О нас\nМы делаем игры для детей и взрослых\nЧто для нас важно\nЗадачи:\n- Строить отчёты; проверять гипотезы\n- SQL\n- ДМС\n- Дружный коллектив"
     result, restored = llm.add_missing(parsed, source)
-    assert result["conditions"] == ["ДМС", "Мы делаем игры", "Дружный коллектив"]
+    assert result["conditions"] == ["ДМС", "Мы делаем игры для детей и взрослых", "Дружный коллектив"]
     assert restored == 2
