@@ -1,140 +1,85 @@
-"""SQLite: вакансии, по каким запросам найдены, журнал запусков."""
-import json
-import sqlite3
+"""Хранилище в Supabase через его REST API."""
 from datetime import datetime, timezone
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS vacancies (
-    id INTEGER PRIMARY KEY,
-    source TEXT NOT NULL,
-    external_id TEXT NOT NULL,
-    url TEXT NOT NULL,
-    title TEXT NOT NULL,
-    company TEXT,
-    area TEXT,
-    salary_from INTEGER,
-    salary_to INTEGER,
-    currency TEXT,
-    salary_gross INTEGER,
-    experience TEXT,
-    work_formats TEXT,      -- JSON-список
-    key_skills TEXT,        -- JSON-список
-    description TEXT,       -- очищенный текст вакансии
-    requirements TEXT,      -- дальше JSON-списки от LLM
-    responsibilities TEXT,
-    conditions TEXT,
-    nice_to_have TEXT,
-    tech_stack TEXT,
-    status TEXT NOT NULL DEFAULT 'found',  -- found, fetched, parsed, gone
-    llm_attempts INTEGER NOT NULL DEFAULT 0,
-    published_at TEXT,
-    found_at TEXT NOT NULL,
-    fetched_at TEXT,
-    parsed_at TEXT,
-    UNIQUE (source, external_id)
-);
-CREATE TABLE IF NOT EXISTS vacancy_queries (
-    vacancy_id INTEGER NOT NULL REFERENCES vacancies(id),
-    query TEXT NOT NULL,
-    PRIMARY KEY (vacancy_id, query)
-);
-CREATE TABLE IF NOT EXISTS runs (
-    id INTEGER PRIMARY KEY,
-    finished_at TEXT NOT NULL,
-    stats TEXT NOT NULL
-);
-"""
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
+
 LLM_FIELDS = ("requirements", "responsibilities", "conditions", "nice_to_have", "tech_stack")
 MAX_LLM_ATTEMPTS = 3
+STATUSES = ("found", "fetched", "parsed", "gone")
 
 
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def connect(path):
-    con = sqlite3.connect(path)
-    con.row_factory = sqlite3.Row
-    con.executescript(SCHEMA)
-    return con
+class Store:
+    def __init__(self, url, key):
+        self.base = url.rstrip("/") + "/rest/v1/"
+        self.session = requests.Session()
+        self.session.headers["apikey"] = key
+        if not key.startswith("sb_"):  # старые ключи-JWT нужны и в Authorization
+            self.session.headers["Authorization"] = f"Bearer {key}"
+        retry = Retry(total=3, backoff_factor=1, status_forcelist=(502, 503, 504))
+        self.session.mount("https://", HTTPAdapter(max_retries=retry))
 
+    def _call(self, method, path, params=None, body=None, prefer=None):
+        r = self.session.request(method, self.base + path, params=params, json=body, timeout=60,
+                                 headers={"Prefer": prefer} if prefer else None)
+        if not r.ok:
+            raise RuntimeError(f"Supabase {method} {path}: HTTP {r.status_code} {r.text[:300]}")
+        return r
 
-def add_found(con, source, query, items):
-    """Добавляет ссылки без дублей, возвращает число новых."""
-    new = 0
-    with con:
-        for it in items:
-            cur = con.execute(
-                "INSERT OR IGNORE INTO vacancies"
-                " (source, external_id, url, title, company, published_at, found_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (source, it["external_id"], it["url"], it["title"], it["company"],
-                 it["published_at"], now()),
-            )
-            new += cur.rowcount
-            con.execute(
-                "INSERT OR IGNORE INTO vacancy_queries"
-                " SELECT id, ? FROM vacancies WHERE source = ? AND external_id = ?",
-                (query, source, it["external_id"]),
-            )
-    return new
+    def queries(self):
+        """Запросы из профилей всех пользователей, без повторов."""
+        rows = self._call("GET", "profiles", {"select": "queries", "order": "created_at"}).json()
+        return list(dict.fromkeys(" ".join(q.lower().split()) for r in rows for q in r["queries"] if q.strip()))
 
+    def add_found(self, source, query, items):
+        if not items:
+            return 0
+        return self._call("POST", "rpc/add_found",
+                          body={"p_source": source, "p_query": query, "p_items": items}).json()
 
-def known_for_query(con, source, query, external_id):
-    return con.execute(
-        "SELECT 1 FROM vacancies v JOIN vacancy_queries q ON q.vacancy_id = v.id"
-        " WHERE v.source = ? AND v.external_id = ? AND q.query = ?",
-        (source, external_id, query),
-    ).fetchone() is not None
+    def all_known(self, source, query, items):
+        ids = {i["external_id"] for i in items}
+        quoted = query.replace("\\", "\\\\").replace('"', '\\"')
+        rows = self._call("GET", "vacancies", {
+            "select": "external_id", "source": f"eq.{source}", "queries": f'cs.{{"{quoted}"}}',
+            "external_id": f"in.({','.join(ids)})"}).json()
+        return len(rows) == len(ids)
 
+    def to_fetch(self, limit):
+        return self._call("GET", "vacancies", {
+            "select": "id,url", "status": "eq.found", "order": "published_at.desc", "limit": limit}).json()
 
-def to_fetch(con, limit):
-    return con.execute(
-        "SELECT id, url FROM vacancies WHERE status = 'found'"
-        " ORDER BY published_at DESC LIMIT ?", (limit,)
-    ).fetchall()
+    def to_parse(self, limit):
+        return self._call("GET", "vacancies", {
+            "select": "id,title,company,key_skills,description,llm_attempts", "status": "eq.fetched",
+            "llm_attempts": f"lt.{MAX_LLM_ATTEMPTS}", "order": "published_at.desc", "limit": limit}).json()
 
+    def _update(self, vacancy_id, **values):
+        self._call("PATCH", "vacancies", {"id": f"eq.{vacancy_id}"}, values)
 
-def save_details(con, vacancy_id, d):
-    row = {**d, "work_formats": json.dumps(d["work_formats"], ensure_ascii=False),
-           "key_skills": json.dumps(d["key_skills"], ensure_ascii=False)}
-    sets = ", ".join(f"{k} = :{k}" for k in row)
-    with con:
-        con.execute(
-            f"UPDATE vacancies SET {sets}, status = 'fetched', fetched_at = :ts WHERE id = :id",
-            {**row, "ts": now(), "id": vacancy_id},
-        )
+    def save_details(self, vacancy_id, details):
+        self._update(vacancy_id, **details, status="fetched", fetched_at=now())
 
+    def mark_gone(self, vacancy_id):
+        self._update(vacancy_id, status="gone")
 
-def mark_gone(con, vacancy_id):
-    with con:
-        con.execute("UPDATE vacancies SET status = 'gone' WHERE id = ?", (vacancy_id,))
+    def save_parsed(self, vacancy_id, parsed):
+        self._update(vacancy_id, **{f: parsed[f] for f in LLM_FIELDS}, status="parsed", parsed_at=now())
 
+    def count_llm_failure(self, row):
+        self._update(row["id"], llm_attempts=row["llm_attempts"] + 1)
 
-def to_parse(con, limit):
-    return con.execute(
-        "SELECT id, title, company, key_skills, description FROM vacancies"
-        " WHERE status = 'fetched' AND llm_attempts < ?"
-        " ORDER BY published_at DESC LIMIT ?", (MAX_LLM_ATTEMPTS, limit)
-    ).fetchall()
+    def counts(self):
+        result = {}
+        for s in STATUSES:
+            r = self._call("HEAD", "vacancies", {"select": "id", "status": f"eq.{s}"}, prefer="count=exact")
+            result[s] = int(r.headers["Content-Range"].split("/")[1])
+        return result
 
-
-def save_parsed(con, vacancy_id, parsed):
-    values = [json.dumps(parsed[f], ensure_ascii=False) for f in LLM_FIELDS]
-    sets = ", ".join(f"{f} = ?" for f in LLM_FIELDS)
-    with con:
-        con.execute(
-            f"UPDATE vacancies SET {sets}, status = 'parsed', parsed_at = ? WHERE id = ?",
-            (*values, now(), vacancy_id),
-        )
-
-
-def count_llm_failure(con, vacancy_id):
-    with con:
-        con.execute("UPDATE vacancies SET llm_attempts = llm_attempts + 1 WHERE id = ?", (vacancy_id,))
-
-
-def log_run(con, stats):
-    with con:
-        con.execute("INSERT INTO runs (finished_at, stats) VALUES (?, ?)",
-                    (now(), json.dumps(stats, ensure_ascii=False)))
+    def log_run(self, stats):
+        self._call("POST", "runs", body={"stats": stats})

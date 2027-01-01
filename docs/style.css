@@ -11,20 +11,24 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: var(--bg);
+body { margin: 0; background: var(--bg);
   color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 14px 24px 8px; }
 h1 { font-size: 20px; margin: 0; }
 .profile { color: var(--muted); font-size: 14px; }
-.demo { margin: 0 0 0 auto; font-size: 13px; color: var(--muted); }
-select, button, textarea { font: inherit; color: inherit; }
+.link { background: none; border: 0; color: var(--muted); cursor: pointer; text-decoration: underline; padding: 6px 0; }
+#logout { margin-left: auto; }
+#app { height: 100dvh; display: flex; flex-direction: column; }
+.view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+select, button, textarea, input { font: inherit; color: inherit; }
 select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-left: 6px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-nav { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--line); overflow-x: auto; flex-shrink: 0; }
+nav { display: flex; gap: 4px; }
+#tabs { padding: 0 20px; border-bottom: 1px solid var(--line); overflow-x: auto; flex-shrink: 0; }
 nav button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 8px; cursor: pointer;
   color: var(--muted); white-space: nowrap; }
 nav button[aria-current=true] { color: var(--text); border-color: var(--accent); font-weight: 600; }
-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 380px) 1fr; }
+.split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 380px) 1fr; }
 #list { overflow-y: auto; border-right: 1px solid var(--line); }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; padding: 14px 20px; border-bottom: 1px solid var(--line); }
 .stats dt { font-size: 12px; color: var(--muted); }
@@ -64,15 +68,39 @@ summary { cursor: pointer; font-weight: 600; }
 #toast { position: fixed; bottom: 84px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg);
   padding: 10px 16px; border-radius: 8px; display: flex; gap: 16px; white-space: nowrap; }
 #toast button { background: none; border: 0; text-decoration: underline; cursor: pointer; padding: 0; }
+.login { max-width: 340px; margin: 18dvh auto 0; padding: 0 16px; display: grid; gap: 14px; }
+.login h1 { font-size: 26px; }
+#login-error:empty { display: none; }
+#login-error { margin: 0; }
+label { display: block; font-size: 14px; color: var(--muted); }
+input, textarea { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 9px 10px; color: var(--text); font-size: 16px; }
+.login input, .field input, .field textarea, .field select { display: block; width: 100%; margin: 4px 0 0; }
+.field select { padding: 9px 8px; font-size: 16px; }
+.field textarea { resize: vertical; field-sizing: content; min-height: 84px; max-height: 60dvh; line-height: 1.5; }
+.page { overflow-y: auto; border-top: 1px solid var(--line); }
+.page-in { max-width: 780px; width: 100%; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }
+.page-in h2 { font-size: 22px; margin: 0; }
+.page-in h3 { font-size: 17px; margin: 14px 0 0; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.row select { margin: 0; max-width: 100%; }
+.job { border-left: 3px solid var(--line); padding-left: 16px; display: grid; gap: 12px; }
+.hint { margin: 0; font-size: 14px; color: var(--muted); }
+.saved { font-size: 14px; color: var(--muted); }
+.bar { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); padding: 12px 0; }
+.btn:disabled { opacity: .6; cursor: default; }
 @media (max-width: 760px) {
   header { padding: 12px 16px 6px; }
-  .demo { margin: 0; }
-  nav { padding: 0 8px; }
-  main { grid-template-columns: 1fr; }
+  header { gap: 4px 16px; }
+  #tabs { padding: 0 8px; }
+  .split { grid-template-columns: 1fr; }
   #list { border: 0; }
   #detail { display: none; }
   .reading #detail { display: flex; }
-  .reading #list, .reading header, .reading nav { display: none; }
+  .reading #list, .reading header, .reading #tabs { display: none; }
+  .page-in { padding: 16px; }
+  .pair { grid-template-columns: 1fr; }
+  #toast { white-space: normal; width: calc(100vw - 32px); }
   .body { padding: 12px 16px 24px; }
   .body h2 { font-size: 22px; }
   .back { display: block; background: none; border: 0; color: var(--accent); padding: 8px 0; margin-bottom: 6px; cursor: pointer; }

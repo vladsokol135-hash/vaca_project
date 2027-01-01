@@ -100,7 +100,7 @@ class Parser:
             {
                 "название": row["title"],
                 "компания": row["company"],
-                "навыки": json.loads(row["key_skills"] or "[]"),
+                "навыки": row["key_skills"],
                 "описание": row["description"],
             },
             ensure_ascii=False,

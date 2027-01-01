@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = "hh"
 
 
-def collect_links(con, client, cfg, query):
+def collect_links(store, client, cfg, query):
     """Листает выдачу от новых к старым, пока на странице есть незнакомые вакансии."""
     found = []
     for page in range(cfg["max_pages"]):
@@ -18,35 +18,35 @@ def collect_links(con, client, cfg, query):
         found += items
         if not has_next or not items:
             break
-        if all(db.known_for_query(con, SOURCE, query, i["external_id"]) for i in items):
+        if store.all_known(SOURCE, query, items):
             break
     # Пишем разом: если поиск оборвался, в следующий раз он пройдёт заново целиком.
-    return len(found), db.add_found(con, SOURCE, query, found)
+    return len(found), store.add_found(SOURCE, query, found)
 
 
-def fetch_details(con, client, limit, stats):
-    for row in db.to_fetch(con, limit):
+def fetch_details(store, client, limit, stats):
+    for row in store.to_fetch(limit):
         try:
-            db.save_details(con, row["id"], client.vacancy(row["url"]))
+            store.save_details(row["id"], client.vacancy(row["url"]))
             stats["fetched"] += 1
         except hh.Gone:
-            db.mark_gone(con, row["id"])
+            store.mark_gone(row["id"])
             stats["gone"] += 1
 
 
-def parse_texts(con, cfg, stats):
+def parse_texts(store, cfg, stats):
     if not os.environ.get("DEEPSEEK_API_KEY"):
         print("LLM: ключа DEEPSEEK_API_KEY нет, тексты сохранены и ждут разбора")
         return
     parser = None
     try:
         parser = llm.Parser(cfg["parse_model"])
-        for row in db.to_parse(con, cfg["max_parse_per_run"]):
+        for row in store.to_parse(cfg["max_parse_per_run"]):
             try:
-                db.save_parsed(con, row["id"], parser.parse(row))
+                store.save_parsed(row["id"], parser.parse(row))
                 stats["parsed"] += 1
             except llm.BadAnswer as e:
-                db.count_llm_failure(con, row["id"])
+                store.count_llm_failure(row)
                 stats["llm_failed"] += 1
                 print(f"LLM: {row['title']}: {e}")
     except llm.Unavailable as e:
@@ -57,41 +57,40 @@ def parse_texts(con, cfg, stats):
         stats["restored_lines"] = parser.restored
 
 
-def collect(cfg, con, client, stats):
+def collect(cfg, store, client, stats):
     try:
-        for query in cfg["queries"]:
-            total, new = collect_links(con, client, cfg, query)
+        for query in store.queries() or cfg["queries"]:
+            total, new = collect_links(store, client, cfg, query)
             stats["links"][query] = total
             stats["new"] += new
             print(f"{query}: ссылок {total}, новых {new}")
-        fetch_details(con, client, cfg["max_vacancies_per_run"], stats)
+        fetch_details(store, client, cfg["max_vacancies_per_run"], stats)
     except hh.Blocked as e:
         stats["error"] = f"HH: {e}"
         print(f"HH остановил сбор: {e}")
 
 
-def run(cfg, con, client=None):
+def run(cfg, store, client=None):
     """Без client — только разбор уже скачанных текстов."""
     stats = {"links": {}, "new": 0, "fetched": 0, "gone": 0, "parsed": 0, "llm_failed": 0}
     if client:
-        collect(cfg, con, client, stats)
-    parse_texts(con, cfg, stats)
-    stats["waiting"] = dict(con.execute("SELECT status, count(*) FROM vacancies GROUP BY status").fetchall())
-    db.log_run(con, stats)
+        collect(cfg, store, client, stats)
+    parse_texts(store, cfg, stats)
+    stats["waiting"] = store.counts()
+    store.log_run(stats)
     print(json.dumps(stats, ensure_ascii=False, indent=2))
     return stats
 
 
 def main():
     cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-    path = Path(os.environ.get("DB_PATH") or ROOT / "data" / "vacancies.db")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    con = db.connect(path)
-    try:
-        client = None if "--parse-only" in sys.argv else hh.Client(cfg["pause_seconds"])
-        stats = run(cfg, con, client)
-    finally:
-        con.close()
+    key = os.environ.get("SUPABASE_SECRET_KEY", "").strip()
+    if not key:
+        print("Секрета SUPABASE_SECRET_KEY нет, сбор пропущен")
+        return
+    store = db.Store(cfg["supabase_url"], key)
+    client = None if "--parse-only" in sys.argv else hh.Client(cfg["pause_seconds"])
+    stats = run(cfg, store, client)
     sys.exit(1 if "error" in stats else 0)
 
 

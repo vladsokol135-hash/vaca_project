@@ -9,7 +9,7 @@ on:
     paths: ["collector/**", "config.json", "requirements.txt", ".github/workflows/collect.yml"]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: collect
@@ -26,19 +26,13 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt pytest
       - run: python -m pytest -q
+      - name: Перенести старую базу
+        env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: '[ -z "$SUPABASE_SECRET_KEY" ] || [ ! -f data/vacancies.db ] || python -m collector.import_sqlite'
       - name: Собрать вакансии
         env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         # При обновлении кода HH не трогаем, только разбираем скачанное.
         run: python -m collector.main ${{ github.event_name == 'push' && '--parse-only' || '' }}
-      - name: Сохранить базу
-        if: always()
-        run: |
-          [ -f data/vacancies.db ] || exit 0
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/vacancies.db
-          git diff --cached --quiet && exit 0
-          git commit -m "Обновить базу вакансий"
-          git pull --rebase
-          git push

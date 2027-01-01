@@ -35,36 +35,90 @@ class FakeHH:
         return dict(DETAILS)
 
 
+class FakeStore:
+    def __init__(self, profile_queries=()):
+        self.rows, self.profile_queries, self.runs = {}, list(profile_queries), []
+
+    def queries(self):
+        return self.profile_queries
+
+    def add_found(self, source, query, items):
+        new = 0
+        for i in items:
+            if i["external_id"] not in self.rows:
+                new += 1
+                self.rows[i["external_id"]] = {**i, "id": i["external_id"], "status": "found",
+                                               "queries": set(), "llm_attempts": 0}
+            self.rows[i["external_id"]]["queries"].add(query)
+        return new
+
+    def all_known(self, source, query, items):
+        return all(query in self.rows.get(i["external_id"], {"queries": ()})["queries"] for i in items)
+
+    def _with(self, status, limit):
+        rows = [r for r in self.rows.values() if r["status"] == status]
+        return sorted(rows, key=lambda r: r["published_at"], reverse=True)[:limit]
+
+    def to_fetch(self, limit):
+        return self._with("found", limit)
+
+    def to_parse(self, limit):
+        return self._with("fetched", limit)
+
+    def save_details(self, id, details):
+        self.rows[id].update(status="fetched", description=details["description"])
+
+    def mark_gone(self, id):
+        self.rows[id]["status"] = "gone"
+
+    def save_parsed(self, id, parsed):
+        self.rows[id].update(parsed, status="parsed")
+
+    def count_llm_failure(self, row):
+        row["llm_attempts"] += 1
+
+    def counts(self):
+        return {s: len(self._with(s, 999)) for s in db.STATUSES}
+
+    def log_run(self, stats):
+        self.runs.append(stats)
+
+
 @pytest.fixture
-def con(monkeypatch):
+def store(monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    return db.connect(":memory:")
+    return FakeStore()
 
 
-def test_dedupe_between_queries_and_runs(con):
+def test_dedupe_between_queries_and_runs(store):
     client = FakeHH({"a": [[item(3), item(2)], [item(1)]], "b": [[item(3), item(4)]]})
-    stats = main.run(CFG, con, client)
+    stats = main.run(CFG, store, client)
     assert stats["new"] == 4
     assert client.opened == ["u/4", "u/3", "u/2", "u/1"]  # от новых к старым
-    assert con.execute("SELECT count(*) FROM vacancy_queries").fetchone()[0] == 5
+    assert store.rows["3"]["queries"] == {"a", "b"}
 
     client.searches.clear(), client.opened.clear()
-    stats = main.run(CFG, con, client)
+    stats = main.run(CFG, store, client)
     assert stats["new"] == 0 and client.opened == []
     assert client.searches == [("a", 0), ("b", 0)]  # знакомая страница: дальше не листаем
 
 
-def test_block_keeps_progress_and_gone_is_skipped(con):
+def test_profile_queries_replace_config(store):
+    store.profile_queries = ["b"]
+    client = FakeHH({"b": [[item(1)]]})
+    main.run(CFG, store, client)
+    assert client.searches == [("b", 0)]
+
+
+def test_block_keeps_progress_and_gone_is_skipped(store):
     client = FakeHH({"a": [[item(3), item(2), item(1)]], "b": [[]]},
                     {"u/3": hh.Gone(), "u/1": hh.Blocked("HTTP 403")})
-    stats = main.run(CFG, con, client)
+    stats = main.run(CFG, store, client)
     assert "403" in stats["error"]
-    assert stats["waiting"] == {"gone": 1, "fetched": 1, "found": 1}
+    assert stats["waiting"] == {"gone": 1, "fetched": 1, "found": 1, "parsed": 0}
 
 
-def test_llm_result_saved_and_bad_answer_retried(con, monkeypatch):
-    answer = {f: [f] for f in db.LLM_FIELDS}
-
+def test_llm_result_saved_and_bad_answer_retried(store, monkeypatch):
     class FakeParser:
         usage = {}
         restored = 0
@@ -73,15 +127,15 @@ def test_llm_result_saved_and_bad_answer_retried(con, monkeypatch):
             pass
 
         def parse(self, row):
-            if row["id"] == 2:
+            if row["id"] == "2":
                 raise llm.BadAnswer("refusal")
-            return answer
+            return {f: [f] for f in db.LLM_FIELDS}
 
     monkeypatch.setenv("DEEPSEEK_API_KEY", "x")
     monkeypatch.setattr(llm, "Parser", FakeParser)
-    main.run(CFG, con, FakeHH({"a": [[item(1), item(2)]], "b": [[]]}))
-    rows = con.execute("SELECT status, llm_attempts, requirements FROM vacancies ORDER BY id").fetchall()
-    assert [tuple(r) for r in rows] == [("parsed", 0, '["requirements"]'), ("fetched", 1, None)]
+    main.run(CFG, store, FakeHH({"a": [[item(1), item(2)]], "b": [[]]}))
+    assert store.rows["1"]["status"] == "parsed" and store.rows["1"]["requirements"] == ["requirements"]
+    assert store.rows["2"]["status"] == "fetched" and store.rows["2"]["llm_attempts"] == 1
 
 
 def test_page_parsing():
@@ -123,7 +177,7 @@ def test_deepseek_answers(monkeypatch):
                 "usage": {"prompt_tokens": 10, "completion_tokens": 2}}
 
     monkeypatch.setattr(llm.Parser, "_call", call)
-    row = {"title": "t", "company": "c", "key_skills": None, "description": "d"}
+    row = {"title": "t", "company": "c", "key_skills": [], "description": "d"}
     parser = llm.Parser("m")
     assert parser.parse(row)["requirements"] == ["п"]
     for _ in range(3):
