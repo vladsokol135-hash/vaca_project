@@ -6,7 +6,7 @@ import pytest
 from collector import db, hh, llm, main
 
 CFG = {"queries": ["a", "b"], "area": 1, "search_in": "name", "max_pages": 5,
-       "max_vacancies_per_run": 10}
+       "max_vacancies_per_run": 10, "parse_model": "m", "max_parse_per_run": 10}
 
 
 def item(i):
@@ -37,7 +37,7 @@ class FakeHH:
 
 @pytest.fixture
 def con(monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     return db.connect(":memory:")
 
 
@@ -66,12 +66,17 @@ def test_llm_result_saved_and_bad_answer_retried(con, monkeypatch):
     answer = {f: [f] for f in db.LLM_FIELDS}
 
     class FakeParser:
+        usage = {}
+
+        def __init__(self, model):
+            pass
+
         def parse(self, row):
             if row["id"] == 2:
                 raise llm.BadAnswer("refusal")
             return answer
 
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "x")
     monkeypatch.setattr(llm, "Parser", FakeParser)
     main.run(CFG, con, FakeHH({"a": [[item(1), item(2)]], "b": [[]]}))
     rows = con.execute("SELECT status, llm_attempts, requirements FROM vacancies ORDER BY id").fetchall()
@@ -102,3 +107,27 @@ def test_bare_404_is_block(monkeypatch):
     monkeypatch.setattr(client.session, "get", lambda *a, **k: R)
     with pytest.raises(hh.Blocked):
         client.vacancy("https://hh.ru/vacancy/1")
+
+
+def test_deepseek_answers(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "x")
+    good = json.dumps({f: ["п"] for f in db.LLM_FIELDS})
+    replies = [(good, "stop"), ("{}", "stop"), ("", "stop"), (good[:20], "length")]
+
+    def call(self, method, path, body=None):
+        if path == "/models":
+            return {"data": [{"id": "m"}]}
+        text, reason = replies.pop(0)
+        return {"choices": [{"message": {"content": text}, "finish_reason": reason}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 2}}
+
+    monkeypatch.setattr(llm.Parser, "_call", call)
+    row = {"title": "t", "company": "c", "key_skills": None, "description": "d"}
+    parser = llm.Parser("m")
+    assert parser.parse(row)["requirements"] == ["п"]
+    for _ in range(3):
+        with pytest.raises(llm.BadAnswer):
+            parser.parse(row)
+    assert parser.usage == {"input": 40, "output": 8}
+    with pytest.raises(llm.Unavailable):
+        llm.Parser("другая")

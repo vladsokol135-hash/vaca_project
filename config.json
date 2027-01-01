@@ -4,5 +4,7 @@
   "search_in": "name",
   "max_pages": 10,
   "max_vacancies_per_run": 60,
-  "pause_seconds": 3
+  "pause_seconds": 3,
+  "parse_model": "deepseek-flash",
+  "max_parse_per_run": 5
 }

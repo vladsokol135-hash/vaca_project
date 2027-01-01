@@ -28,9 +28,9 @@ jobs:
       - run: python -m pytest -q
       - name: Собрать вакансии
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          LLM_MODEL: ${{ vars.LLM_MODEL }}
-        run: python -m collector.main
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        # При обновлении кода HH не трогаем, только разбираем скачанное.
+        run: python -m collector.main ${{ github.event_name == 'push' && '--parse-only' || '' }}
       - name: Сохранить базу
         if: always()
         run: |

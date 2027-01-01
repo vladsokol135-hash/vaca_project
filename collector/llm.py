@@ -1,14 +1,18 @@
-"""Разбор текста вакансии на части через LLM."""
+"""Разбор текста вакансии на части через DeepSeek."""
 import json
 import os
 
-import anthropic
+import requests
 from pydantic import BaseModel, ValidationError
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
 
-MODEL = os.environ.get("LLM_MODEL") or "claude-opus-5-6"
+BASE = "https://api.deepseek.com"
 SYSTEM = """Ты разбираешь текст вакансии на части. Тебе дают название, компанию, навыки и описание.
 
-Разложи содержание по полям:
+Верни JSON-объект ровно с такими полями, каждое — список строк:
+{"responsibilities": [], "requirements": [], "nice_to_have": [], "conditions": [], "tech_stack": []}
+
 - responsibilities: что предстоит делать
 - requirements: обязательные требования к кандидату
 - nice_to_have: то, что названо плюсом или желательным
@@ -30,9 +34,32 @@ class BadAnswer(Exception):
     """Ответ по этой вакансии непригоден, остальные можно продолжать."""
 
 
+class Unavailable(Exception):
+    """Ключ, баланс, модель, сеть: остальные вакансии упадут так же."""
+
+
 class Parser:
-    def __init__(self):
-        self.client = anthropic.Anthropic()
+    def __init__(self, model):
+        self.model = model
+        self.usage = {"input": 0, "output": 0}
+        self.session = requests.Session()
+        self.session.headers["Authorization"] = f"Bearer {os.environ['DEEPSEEK_API_KEY'].strip()}"
+        retry = Retry(total=3, backoff_factor=2, status_forcelist=(429, 500, 502, 503),
+                      allowed_methods=None, raise_on_status=False)
+        self.session.mount(BASE, HTTPAdapter(max_retries=retry))
+        names = [m["id"] for m in self._call("GET", "/models")["data"]]
+        print("Модели DeepSeek:", ", ".join(names))
+        if model not in names:
+            raise Unavailable(f"модели {model} нет, есть: {', '.join(names)}")
+
+    def _call(self, method, path, body=None):
+        try:
+            r = self.session.request(method, BASE + path, json=body, timeout=180)
+            if r.status_code != 200:
+                raise Unavailable(f"HTTP {r.status_code}: {r.text[:300]}")
+            return r.json()
+        except requests.RequestException as e:
+            raise Unavailable(type(e).__name__) from e
 
     def parse(self, row):
         content = json.dumps(
@@ -44,25 +71,21 @@ class Parser:
             },
             ensure_ascii=False,
         )
+        answer = self._call("POST", "/chat/completions", {
+            "model": self.model,
+            "messages": [{"role": "system", "content": SYSTEM},
+                         {"role": "user", "content": content}],
+            "response_format": {"type": "json_object"},
+            "thinking": {"type": "disabled"},
+            "max_tokens": 8000,
+        })
+        usage = answer.get("usage") or {}
+        self.usage["input"] += usage.get("prompt_tokens", 0)
+        self.usage["output"] += usage.get("completion_tokens", 0)
+        choice = answer["choices"][0]
+        if choice["finish_reason"] != "stop":
+            raise BadAnswer(choice["finish_reason"])
         try:
-            r = self.client.beta.messages.parse(
-                model=MODEL,
-                max_tokens=16000,
-                system=SYSTEM,
-                messages=[{"role": "user", "content": content}],
-                output_format=Vacancy,
-                output_config={"effort": "low"},
-                **fallback_args(),
-            )
-        except (ValidationError, json.JSONDecodeError) as e:
-            raise BadAnswer(type(e).__name__) from e
-        if r.stop_reason != "end_turn" or r.parsed_output is None:
-            raise BadAnswer(str(r.stop_reason))
-        return r.parsed_output.model_dump()
-
-
-def fallback_args():
-    # У Haiku нет серверной замены модели при отказе.
-    if "haiku" in MODEL:
-        return {}
-    return {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+            return Vacancy.model_validate_json(choice["message"]["content"] or "").model_dump()
+        except ValidationError as e:
+            raise BadAnswer("ответ не по схеме") from e

@@ -1,10 +1,10 @@
-"""Запуск: python -m collector.main"""
+"""Запуск: python -m collector.main [--parse-only]"""
 import json
 import os
 import sys
 from pathlib import Path
 
-from collector import db, hh
+from collector import db, hh, llm
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = "hh"
@@ -34,31 +34,29 @@ def fetch_details(con, client, limit, stats):
             stats["gone"] += 1
 
 
-def parse_texts(con, limit, stats):
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        print("LLM: ключа ANTHROPIC_API_KEY нет, тексты сохранены и ждут разбора")
+def parse_texts(con, cfg, stats):
+    if not os.environ.get("DEEPSEEK_API_KEY"):
+        print("LLM: ключа DEEPSEEK_API_KEY нет, тексты сохранены и ждут разбора")
         return
-    import anthropic
-    from collector import llm
+    parser = None
+    try:
+        parser = llm.Parser(cfg["parse_model"])
+        for row in db.to_parse(con, cfg["max_parse_per_run"]):
+            try:
+                db.save_parsed(con, row["id"], parser.parse(row))
+                stats["parsed"] += 1
+            except llm.BadAnswer as e:
+                db.count_llm_failure(con, row["id"])
+                stats["llm_failed"] += 1
+                print(f"LLM: {row['title']}: {e}")
+    except llm.Unavailable as e:
+        stats["error"] = f"LLM: {e}"
+        print(f"LLM остановлен: {e}")
+    if parser:
+        stats["tokens"] = parser.usage
 
-    parser = llm.Parser()
-    for row in db.to_parse(con, limit):
-        try:
-            db.save_parsed(con, row["id"], parser.parse(row))
-            stats["parsed"] += 1
-        except llm.BadAnswer as e:
-            db.count_llm_failure(con, row["id"])
-            stats["llm_failed"] += 1
-            print(f"LLM: {row['title']}: {e}")
-        except anthropic.APIError as e:
-            # Ключ, баланс, лимиты, сеть: остальные вакансии упадут так же.
-            stats["error"] = f"LLM: {type(e).__name__}"
-            print(f"LLM остановлен: {type(e).__name__}: {e}")
-            return
 
-
-def run(cfg, con, client):
-    stats = {"links": {}, "new": 0, "fetched": 0, "gone": 0, "parsed": 0, "llm_failed": 0}
+def collect(cfg, con, client, stats):
     try:
         for query in cfg["queries"]:
             total, new = collect_links(con, client, cfg, query)
@@ -69,7 +67,14 @@ def run(cfg, con, client):
     except hh.Blocked as e:
         stats["error"] = f"HH: {e}"
         print(f"HH остановил сбор: {e}")
-    parse_texts(con, cfg["max_vacancies_per_run"], stats)
+
+
+def run(cfg, con, client=None):
+    """Без client — только разбор уже скачанных текстов."""
+    stats = {"links": {}, "new": 0, "fetched": 0, "gone": 0, "parsed": 0, "llm_failed": 0}
+    if client:
+        collect(cfg, con, client, stats)
+    parse_texts(con, cfg, stats)
     stats["waiting"] = dict(con.execute("SELECT status, count(*) FROM vacancies GROUP BY status").fetchall())
     db.log_run(con, stats)
     print(json.dumps(stats, ensure_ascii=False, indent=2))
@@ -82,7 +87,8 @@ def main():
     path.parent.mkdir(parents=True, exist_ok=True)
     con = db.connect(path)
     try:
-        stats = run(cfg, con, hh.Client(cfg["pause_seconds"]))
+        client = None if "--parse-only" in sys.argv else hh.Client(cfg["pause_seconds"])
+        stats = run(cfg, con, client)
     finally:
         con.close()
     sys.exit(1 if "error" in stats else 0)
