@@ -1,0 +1,8 @@
+{
+  "queries": ["продуктовый аналитик", "аналитик данных"],
+  "area": 1,
+  "search_in": "name",
+  "max_pages": 10,
+  "max_vacancies_per_run": 60,
+  "pause_seconds": 3
+}

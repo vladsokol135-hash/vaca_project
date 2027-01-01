@@ -1,0 +1,44 @@
+name: Сбор вакансий
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "47 0 * * *"   # 03:47 по Москве; работает только из основной ветки
+  push:
+    branches: ["claude/peaceful-planck-9ftpj3"]
+    paths: ["collector/**", "config.json", "requirements.txt", ".github/workflows/collect.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q
+      - name: Собрать вакансии
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+        run: python -m collector.main
+      - name: Сохранить базу
+        if: always()
+        run: |
+          [ -f data/vacancies.db ] || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/vacancies.db
+          git diff --cached --quiet && exit 0
+          git commit -m "Обновить базу вакансий"
+          git pull --rebase
+          git push
