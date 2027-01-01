@@ -54,6 +54,7 @@ def parse_texts(con, cfg, stats):
         print(f"LLM остановлен: {e}")
     if parser:
         stats["tokens"] = parser.usage
+        stats["restored_lines"] = parser.restored
 
 
 def collect(cfg, con, client, stats):

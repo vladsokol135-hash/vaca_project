@@ -67,6 +67,7 @@ def test_llm_result_saved_and_bad_answer_retried(con, monkeypatch):
 
     class FakeParser:
         usage = {}
+        restored = 0
 
         def __init__(self, model):
             pass
@@ -131,3 +132,12 @@ def test_deepseek_answers(monkeypatch):
     assert parser.usage == {"input": 40, "output": 8}
     with pytest.raises(llm.Unavailable):
         llm.Parser("другая")
+
+
+def test_nothing_from_source_is_lost():
+    parsed = {"responsibilities": ["Строить отчёты", "Проверять гипотезы"], "requirements": ["SQL"],
+              "nice_to_have": [], "conditions": ["ДМС"], "tech_stack": []}
+    source = "Мы делаем игры\nЗадачи:\n- Строить отчёты; проверять гипотезы\n- SQL\n- ДМС\n- Дружный коллектив"
+    result, restored = llm.add_missing(parsed, source)
+    assert result["conditions"] == ["ДМС", "Мы делаем игры", "Дружный коллектив"]
+    assert restored == 2
