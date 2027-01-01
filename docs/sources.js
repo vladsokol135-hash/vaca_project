@@ -95,7 +95,7 @@ export async function show() {
   }
 
   let text = "", days = 14;
-  const daysField = field("Дней назад", days, (v) => { days = Number(v); });
+  const daysField = field("За сколько дней взять посты в первый раз", days, (v) => { days = Number(v); });
   Object.assign(daysField.querySelector("input"), { type: "number", min: 1, max: 90, className: "short" });
   const add = button("Добавить", async () => {
     const { good, bad } = channelNames(text);
@@ -134,7 +134,7 @@ export async function show() {
     el("section", { className: "part" }, el("h3", { textContent: "Telegram-каналы" }),
       field("Ссылки или @имена, можно сразу списком", "", (v) => { text = v; }, { rows: 3, placeholder: "https://t.me/канал" }),
       daysField,
-      el("p", { className: "hint", textContent: "За сколько дней взять посты в первый раз. Дальше каждый канал дочитывается с того поста, на котором остановились, даже если сбор несколько дней не запускался." }),
+      el("p", { className: "hint", textContent: "Дальше каждый канал дочитывается с того поста, на котором остановились, даже если сбор несколько дней не запускался." }),
       el("div", { className: "row" }, add),
       channels.length ? el("div", { className: "list" }, ...channels.map((c) => channelRow(c, show)))
         : el("p", { className: "hint", textContent: "Каналов пока нет." })),

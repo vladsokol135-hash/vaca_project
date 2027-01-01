@@ -284,3 +284,9 @@ def test_telegram_page():
     assert post["number"] == 7 and post["url"] == "https://t.me/ch/7"
     assert post["description"] == "Аналитик\nОписание (https://x.io/job) @hr https://y.io"
     assert telegram.text_hash("Ищем, SQL!") == telegram.text_hash("ищем sql")
+
+
+def test_post_title_is_not_repeated_in_conditions():
+    empty = {f: [] for f in db.LLM_FIELDS}
+    parsed, n = llm.add_missing({**empty, "title": "Senior Data Scientist"}, "Senior Data Scientist\nTel Aviv, Israel.")
+    assert parsed["conditions"] == ["Tel Aviv, Israel."] and n == 1

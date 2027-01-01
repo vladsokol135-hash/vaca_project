@@ -97,7 +97,7 @@ def words(text):
 def add_missing(parsed, description):
     """Строки исходника, которых нет в ответе модели, добавляет в условия."""
     items = [words(i) for f in ("responsibilities", "requirements", "nice_to_have", "conditions")
-             for i in parsed[f]]
+             for i in parsed[f]] + [words(parsed.get("title") or "")]
     missing = []
     for raw in description.splitlines():
         line = raw.removeprefix("- ").strip()
@@ -105,7 +105,7 @@ def add_missing(parsed, description):
         if not w or (raw == line and is_heading(line)):
             continue
         # Модель могла разбить строку на пункты, поэтому собираем слова из всех похожих.
-        covered = set().union(*(i & w for i in items if len(i & w) >= 0.6 * min(len(i), len(w))))
+        covered = set().union(*(i & w for i in items if i and len(i & w) >= 0.6 * min(len(i), len(w))))
         if len(covered) < 0.8 * len(w):
             missing.append(line)
     return {**parsed, "conditions": parsed["conditions"] + missing}, len(missing)
