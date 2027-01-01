@@ -1,4 +1,5 @@
 // Конструктор резюме.
+import { build, order, SECTIONS } from "./pdf.js";
 import * as store from "./store.js";
 import { $, button, el, field, saver, toast } from "./ui.js";
 
@@ -50,7 +51,6 @@ async function pdf(win) {
   }
   keep.flush();
   try {
-    const { build } = await import("./pdf.js");
     await build(current, win);
   } catch (e) {
     win?.close();
@@ -58,7 +58,7 @@ async function pdf(win) {
   }
 }
 
-function group(key, title, addLabel, make) {
+function group(key, addLabel, make) {
   const d = current.data;
   d[key] ??= [];
   const rows = d[key].map((row, i) => {
@@ -73,8 +73,31 @@ function group(key, title, addLabel, make) {
       }, "link"));
     return el("div", { className: "job" }, ...make(row, set), tools);
   });
-  return [el("h3", { textContent: title }), ...rows,
+  return [...rows,
     el("div", { className: "row" }, button(addLabel, () => { d[key].push({}); keep.touch(); render(); }))];
+}
+
+/** Раздел с кнопками порядка: как стоит в форме, так будет и в PDF. */
+function part(key, content) {
+  const keys = order(current.data), at = keys.indexOf(key);
+  const move = (by) => {
+    keys.splice(at, 1);
+    keys.splice(at + by, 0, key);
+    current.data.order = keys;
+    keep.touch();
+    render();
+    document.querySelector(`[data-part="${key}"]`).scrollIntoView({ block: "nearest" });
+  };
+  const arrow = (text, by, off) => {
+    const b = button(text, () => move(by), "link");
+    b.disabled = off;
+    b.ariaLabel = `${SECTIONS[key]}: ${text.toLowerCase()}`;
+    return b;
+  };
+  const box = el("section", { className: "part" }, el("div", { className: "part-head" },
+    el("h3", { textContent: SECTIONS[key] }), arrow("Поднять", -1, at === 0), arrow("Опустить", 1, at === keys.length - 1)), ...content);
+  box.dataset.part = key;
+  return box;
 }
 
 export function render() {
@@ -99,6 +122,20 @@ export function render() {
   const pick = el("select", { ariaLabel: "Какое резюме" }, ...list.map((x) => new Option(x.name, x.id, false, x === r)));
   pick.addEventListener("change", () => { current = list.find((x) => x.id === pick.value); render(); });
 
+  const parts = {
+    experience: () => group("experience", "Добавить место работы", (row, s) => [
+      el("div", { className: "pair" }, field("Компания", row.company, s("company")), field("Должность", row.role, s("role"))),
+      field("Период", row.period, s("period"), { placeholder: "март 2023 – сейчас" }),
+      field("Что делал и чего добился, каждый пункт с новой строки", row.text, s("text"), { rows: 5 })]),
+    skills: () => [field("Через запятую", d.skills, set("skills"), { rows: 2, placeholder: "SQL, Python, A/B-тесты" })],
+    education: () => group("education", "Добавить образование", (row, s) => [
+      el("div", { className: "pair" }, field("Учебное заведение", row.place, s("place")), field("Специальность", row.degree, s("degree"))),
+      field("Период или год", row.period, s("period"))]),
+    languages: () => [field("Какие и на каком уровне", d.languages, set("languages"), { placeholder: "Английский B2" })],
+    summary: () => [field("Пара предложений", d.summary, set("summary"), { rows: 3 })],
+    extra: () => [field("Курсы, проекты, публикации", d.extra, set("extra"), { rows: 3 })],
+  };
+
   box.append(
     el("div", { className: "row" }, pick,
       button("Новое", () => add("Новое резюме", structuredClone(SAMPLE))),
@@ -113,17 +150,8 @@ export function render() {
       field("Город", d.city, set("city")),
       field("Ссылки, через запятую", d.links, set("links"), { placeholder: "t.me/…, github.com/…" })),
     el("p", { className: "hint", textContent: "Телефон, почта, город и ссылки попадают только в PDF. В нейросеть они не отправляются." }),
-    field("О себе", d.summary, set("summary"), { rows: 4 }),
-    field("Навыки, через запятую", d.skills, set("skills"), { rows: 2, placeholder: "SQL, Python, A/B-тесты" }),
-    ...group("experience", "Опыт работы", "Добавить место работы", (row, s) => [
-      el("div", { className: "pair" }, field("Компания", row.company, s("company")), field("Должность", row.role, s("role"))),
-      field("Период", row.period, s("period"), { placeholder: "март 2023 – сейчас" }),
-      field("Что делал и чего добился, каждый пункт с новой строки", row.text, s("text"), { rows: 5 })]),
-    ...group("education", "Образование", "Добавить образование", (row, s) => [
-      el("div", { className: "pair" }, field("Учебное заведение", row.place, s("place")), field("Специальность", row.degree, s("degree"))),
-      field("Период или год", row.period, s("period"))]),
-    field("Языки", d.languages, set("languages"), { placeholder: "Английский B2" }),
-    field("Дополнительно", d.extra, set("extra"), { rows: 3, placeholder: "Курсы, проекты, публикации" }),
+    el("p", { className: "hint", textContent: "Ниже разделы стоят в том же порядке, что и в PDF. Пустые в PDF не попадут." }),
+    ...order(d).map((key) => part(key, parts[key]())),
     el("div", { className: "row bar" }, button("Скачать PDF", () => pdf(), "btn main"),
       button("Посмотреть", () => pdf(window.open("", "_blank"))), note));
   page.scrollTop = top;

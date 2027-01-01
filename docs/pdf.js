@@ -1,5 +1,5 @@
 // Сборка PDF с настоящим текстом: его можно выделить, и его читают системы подбора.
-const ACCENT = "#0b6b57", MUTED = "#5c6b67", LINE = "#cfd8d5";
+const ACCENT = "#7d4e20", MUTED = "#6b5b4c", LINE = "#dccdb9";
 
 function script(src) {
   return new Promise((done, fail) => {
@@ -42,6 +42,16 @@ function entry(title, place, period, points = []) {
     ...(points.length > 1 ? [bullets(points.slice(1), 0)] : []), { text: "", margin: [0, 0, 0, 7] }];
 }
 
+/** Разделы после имени и контактов; порядок по умолчанию. */
+export const SECTIONS = { experience: "Опыт работы", skills: "Навыки", education: "Образование", languages: "Языки", summary: "О себе", extra: "Дополнительно" };
+
+/** Сохранённый порядок; незнакомое отбрасываем, недостающее дописываем в конец. */
+export function order(d) {
+  const all = Object.keys(SECTIONS);
+  const saved = [...new Set(d.order ?? [])].filter((k) => all.includes(k));
+  return [...saved, ...all.filter((k) => !saved.includes(k))];
+}
+
 export function definition(d) {
   const contacts = [clean(d.city), clean(d.phone), clean(d.email)].filter(Boolean);
   const links = list(d.links).map((x) => ({ text: x, color: ACCENT, link: /^https?:\/\//i.test(x) ? x : `https://${x}` }));
@@ -55,22 +65,25 @@ export function definition(d) {
     if (first) content.push({ unbreakable: true, stack: [...heading(title), first] }, ...rest);
   };
   const paragraphs = (s) => clean(s) ? [{ text: clean(s) }] : [];
-  section("О себе", paragraphs(d.summary));
-  section("Навыки", list(d.skills).length ? [{ text: list(d.skills).join(", ") }] : []);
-  section("Опыт работы", (d.experience ?? [])
-    .filter((r) => [r.company, r.role, r.period, r.text].some(clean))
-    .flatMap((r) => entry(clean(r.role) || clean(r.company), clean(r.role) && clean(r.company), clean(r.period), lines(r.text))));
-  section("Образование", (d.education ?? [])
-    .filter((r) => [r.place, r.degree, r.period].some(clean))
-    .flatMap((r) => entry(clean(r.place), clean(r.degree), clean(r.period))));
-  section("Языки", paragraphs(d.languages));
-  section("Дополнительно", paragraphs(d.extra));
+  const blocks = {
+    summary: () => paragraphs(d.summary),
+    skills: () => list(d.skills).length ? [{ text: list(d.skills).join(", ") }] : [],
+    experience: () => (d.experience ?? [])
+      .filter((r) => [r.company, r.role, r.period, r.text].some(clean))
+      .flatMap((r) => entry(clean(r.role) || clean(r.company), clean(r.role) && clean(r.company), clean(r.period), lines(r.text))),
+    education: () => (d.education ?? [])
+      .filter((r) => [r.place, r.degree, r.period].some(clean))
+      .flatMap((r) => entry(clean(r.place), clean(r.degree), clean(r.period))),
+    languages: () => paragraphs(d.languages),
+    extra: () => paragraphs(d.extra),
+  };
+  for (const key of order(d)) section(SECTIONS[key], blocks[key]());
 
   return {
     pageSize: "A4",
     pageMargins: [48, 44, 48, 44],
     info: { title: [clean(d.full_name), clean(d.position)].filter(Boolean).join(", ") || "Резюме" },
-    defaultStyle: { font: "Roboto", fontSize: 10.5, lineHeight: 1.22, color: "#1b2422" },
+    defaultStyle: { font: "Roboto", fontSize: 10.5, lineHeight: 1.22, color: "#2b2119" },
     content,
   };
 }

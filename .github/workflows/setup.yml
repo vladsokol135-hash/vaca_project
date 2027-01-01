@@ -3,7 +3,7 @@ name: Настройка Supabase
 on:
   workflow_dispatch:
   push:
-    branches: ["claude/peaceful-planck-9ftpj3", "main"]
+    branches: ["main"]
     paths: ["supabase/**", ".github/workflows/setup.yml"]
 
 permissions:

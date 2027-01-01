@@ -5,7 +5,7 @@ on:
   schedule:
     - cron: "47 0 * * *"   # 03:47 по Москве; работает только из основной ветки
   push:
-    branches: ["claude/peaceful-planck-9ftpj3"]
+    branches: ["main"]
     paths: ["collector/**", "config.json", "requirements.txt", ".github/workflows/collect.yml"]
 
 permissions:

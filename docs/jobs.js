@@ -1,6 +1,6 @@
 // Страница вакансий: список, карточка, отметки, письма.
 import * as store from "./store.js";
-import { $, button, el, saver, toast } from "./ui.js";
+import { $, button, el, grow, saver, toast } from "./ui.js";
 
 const TABS = [
   { id: "new", name: "Новые", has: ["new"], empty: "Новых вакансий нет. Следующие появятся после ночного сбора." },
@@ -77,7 +77,7 @@ function refreshLetter(v) {
 
 function letterBox(v) {
   const profile = state.profile;
-  const area = el("textarea", { value: v.letter, ariaLabel: "Сопроводительное письмо", disabled: Boolean(v.writing) });
+  const area = grow(el("textarea", { value: v.letter, ariaLabel: "Сопроводительное письмо", disabled: Boolean(v.writing) }));
   const keep = saver(() => store.mark(profile.id, v.id, { letter: v.letter }));
   letterSaver = keep;
   area.addEventListener("input", () => { v.letter = area.value; keep.touch(); });
@@ -102,7 +102,7 @@ async function renderDetail() {
     return;
   }
   const back = button("← К списку", () => { state.open = null; render(); }, "back");
-  const title = [back, el("h2", { textContent: v.title }), el("p", { className: "company", textContent: v.company || "" })];
+  const title = [back, el("h2", { textContent: v.title }), el("p", { className: "company", textContent: v.company || "Компания не указана" })];
   if (!v.full) {
     box.replaceChildren(el("div", { className: "body" }, ...title, el("p", { textContent: "Загружаю…" })));
     try {
@@ -137,8 +137,8 @@ async function renderDetail() {
 function renderList() {
   const items = visible();
   const nodes = items.map((v) => {
-    const b = el("button", { className: "item" }, el("b", { textContent: v.title }),
-      el("span", { textContent: v.company || "" }), el("span", { className: "pay", textContent: pay(v) }),
+    const b = el("button", { className: "item" },
+      el("span", { className: "firm", textContent: v.company || "Компания не указана" }), el("b", { textContent: v.title }), el("span", { className: "pay", textContent: pay(v) }),
       el("span", { textContent: [SENT[v.status], day(v.published_at)].filter(Boolean).join(" · ") }));
     b.setAttribute("aria-current", v.id === state.open);
     b.addEventListener("click", () => { state.open = v.id; render(); });

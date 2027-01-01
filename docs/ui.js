@@ -13,9 +13,24 @@ export function button(text, onClick, className = "btn") {
   return b;
 }
 
+/** Поле растёт по тексту. Новые браузеры умеют сами (field-sizing), остальным считаем высоту. */
+export function grow(area) {
+  if (CSS.supports("field-sizing", "content")) return area;
+  const fit = () => {
+    area.style.height = "auto";
+    area.style.height = `${area.scrollHeight + area.offsetHeight - area.clientHeight}px`;
+  };
+  let width = 0;
+  area.style.overflow = "hidden";
+  area.addEventListener("input", fit);
+  // Срабатывает при появлении на странице и при смене ширины.
+  new ResizeObserver(() => { if (area.offsetWidth !== width) { width = area.offsetWidth; fit(); } }).observe(area);
+  return area;
+}
+
 export function field(label, value, onInput, { rows = 0, placeholder = "" } = {}) {
   const input = el(rows ? "textarea" : "input", { value: value ?? "", placeholder });
-  if (rows) input.rows = rows;
+  if (rows) { input.rows = rows; grow(input); }
   input.addEventListener("input", () => onInput(input.value));
   return el("label", { className: "field", textContent: label }, input);
 }
